@@ -1,12 +1,14 @@
 #![windows_subsystem = "windows"]
 
+use arboard::Clipboard;
 use global_hotkey::{
     hotkey::{Code, HotKey, Modifiers},
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
 };
-use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ModelRc, PhysicalPosition, SharedString, Timer, TimerMode, VecModel};
 use std::{env, path::PathBuf, process::Command, rc::Rc, time::Duration};
 use walkdir::WalkDir;
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
 
 slint::include_modules!();
 
@@ -45,9 +47,27 @@ fn scan_apps() -> Vec<InstalledApp> {
     apps
 }
 
+fn center_window(ui: &AppWindow) {
+    let scale = ui.window().scale_factor();
+    let win_w = (740.0 * scale) as i32;
+    let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+
+    let x = ((screen_w - win_w) / 2).max(0);
+    let y = (screen_h / 3).max(60);
+    ui.window().set_position(PhysicalPosition::new(x, y));
+}
+
+fn hide_with_reset(ui: &AppWindow) {
+    ui.set_menu_open(false);
+    ui.set_is_opened(false);
+    let _ = ui.hide();
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let apps = Rc::new(scan_apps());
     let ui = AppWindow::new()?;
+    center_window(&ui);
 
     let hotkey_manager = GlobalHotKeyManager::new()?;
     let hotkey = HotKey::new(Some(Modifiers::ALT), Code::Space);
@@ -77,34 +97,73 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let ui_weak = ui.as_weak();
-    ui.on_launch_app(move |path| {
-        let _ = Command::new("cmd")
-            .args(["/C", "start", "", path.as_str()])
+    ui.on_launch_app(move |path, as_admin| {
+        if as_admin {
+            let escaped = path.as_str().replace('\'', "''");
+            let ps_cmd = format!("Start-Process -FilePath '{}' -Verb RunAs", escaped);
+            let _ = Command::new("powershell")
+                .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_cmd])
+                .spawn();
+        } else {
+            let _ = Command::new("cmd")
+                .args(["/C", "start", "", path.as_str()])
+                .spawn();
+        }
+        if let Some(ui) = ui_weak.upgrade() {
+            hide_with_reset(&ui);
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_open_location(move |path| {
+        let _ = Command::new("explorer")
+            .args(["/select,", path.as_str()])
             .spawn();
         if let Some(ui) = ui_weak.upgrade() {
-            let _ = ui.hide();
+            hide_with_reset(&ui);
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_copy_path(move |path| {
+        if let Ok(mut clipboard) = Clipboard::new() {
+            let _ = clipboard.set_text(path.as_str());
+        }
+        if let Some(ui) = ui_weak.upgrade() {
+            hide_with_reset(&ui);
         }
     });
 
     let ui_weak = ui.as_weak();
     ui.on_hide_window(move || {
         if let Some(ui) = ui_weak.upgrade() {
-            let _ = ui.hide();
+            hide_with_reset(&ui);
         }
     });
 
     let ui_weak = ui.as_weak();
     let timer = Timer::default();
-    timer.start(TimerMode::Repeated, Duration::from_millis(30), move || {
+    timer.start(TimerMode::Repeated, Duration::from_millis(25), move || {
         if let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
             if event.state == HotKeyState::Pressed {
                 if let Some(ui) = ui_weak.upgrade() {
                     if ui.window().is_visible() {
-                        let _ = ui.hide();
+                        hide_with_reset(&ui);
                     } else {
                         ui.set_query_text(SharedString::default());
                         ui.set_results(ModelRc::default());
+                        ui.set_menu_open(false);
+                        ui.set_is_opened(false);
+                        center_window(&ui);
                         let _ = ui.show();
+                        ui.invoke_focus_input();
+
+                        let ui_anim = ui.as_weak();
+                        Timer::single_shot(Duration::from_millis(16), move || {
+                            if let Some(ui) = ui_anim.upgrade() {
+                                ui.set_is_opened(true);
+                            }
+                        });
                     }
                 }
             }
