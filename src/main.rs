@@ -159,9 +159,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         ui.invoke_focus_input();
 
                         let ui_anim = ui.as_weak();
-                        Timer::single_shot(Duration::from_millis(16), move || {
+                        Timer::single_shot(Duration::from_millis(50), move || {
                             if let Some(ui) = ui_anim.upgrade() {
                                 ui.set_is_opened(true);
+                                ui.window().request_redraw();
                             }
                         });
                     }
