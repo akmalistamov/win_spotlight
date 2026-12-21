@@ -1,0 +1,14 @@
+name: Build Windows Spotlight
+on: [push]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win_spotlight
+          path: target/release/win_spotlight.exe
