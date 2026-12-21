@@ -1,0 +1,186 @@
+import { ListView } from "std-widgets.slint";
+
+export struct AppItem {
+    name: string,
+    path: string,
+}
+
+export component AppWindow inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 720px;
+    height: results.length > 0 ? 64px + min(results.length, 6) * 46px + 18px : 64px;
+    animate height { duration: 150ms; easing: ease-out; }
+
+    in property <[AppItem]> results: [];
+    in-out property <int> selected-index: 0;
+    in-out property <string> query-text: "";
+
+    callback search-changed(string);
+    callback launch-app(string);
+    callback hide-window();
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #1c1c1ef5;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: #323235;
+
+        VerticalLayout {
+            padding: 0px;
+            spacing: 0px;
+
+            HorizontalLayout {
+                height: 62px;
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 14px;
+
+                Text {
+                    text: "⌕";
+                    font-size: 24px;
+                    color: #8e8e93;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+
+                    if root.query-text == "" : Text {
+                        text: "Поиск программ и команд...";
+                        font-family: "JetBrains Mono";
+                        font-size: 16px;
+                        color: #7c7c80;
+                        vertical-alignment: center;
+                        x: 0px;
+                    }
+
+                    input := TextInput {
+                        text <=> root.query-text;
+                        font-family: "JetBrains Mono";
+                        font-size: 16px;
+                        color: #f2f2f7;
+                        selection-background-color: #3a3a3c;
+                        vertical-alignment: center;
+                        single-line: true;
+
+                        edited => {
+                            root.selected-index = 0;
+                            root.search-changed(self.text);
+                        }
+
+                        key-pressed(event) => {
+                            if (event.text == Key.Escape) {
+                                root.hide-window();
+                                return accept;
+                            }
+                            if (event.text == Key.DownArrow && root.results.length > 0) {
+                                root.selected-index = min(root.selected-index + 1, root.results.length - 1);
+                                return accept;
+                            }
+                            if (event.text == Key.UpArrow && root.results.length > 0) {
+                                root.selected-index = max(root.selected-index - 1, 0);
+                                return accept;
+                            }
+                            if (event.text == Key.Return && root.results.length > 0) {
+                                root.launch-app(root.results[root.selected-index].path);
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+                }
+            }
+
+            if root.results.length > 0 : Rectangle {
+                height: 1px;
+                background: #2c2c2e;
+            }
+
+            if root.results.length > 0 : VerticalLayout {
+                padding: 8px;
+                spacing: 2px;
+
+                for item[idx] in root.results : Rectangle {
+                    height: 44px;
+                    border-radius: 8px;
+                    background: idx == root.selected-index ? #2c2c2e : transparent;
+                    animate background { duration: 90ms; }
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 12px;
+                        spacing: 12px;
+
+                        Rectangle {
+                            width: 20px;
+                            height: 20px;
+                            border-radius: 5px;
+                            background: #3a3a3c;
+                            y: (parent.height - self.height) / 2;
+
+                            Text {
+                                text: "▸";
+                                font-size: 11px;
+                                color: #ffffff;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            horizontal-stretch: 1;
+
+                            Text {
+                                text: item.name;
+                                font-family: "JetBrains Mono";
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: #f2f2f7;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: "— Приложение";
+                                font-family: "JetBrains Mono";
+                                font-size: 13px;
+                                color: #8e8e93;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+
+                        if idx == root.selected-index : Rectangle {
+                            width: 26px;
+                            height: 26px;
+                            border-radius: 13px;
+                            background: #3a3a3c;
+                            y: (parent.height - self.height) / 2;
+
+                            Text {
+                                text: "•••";
+                                font-size: 10px;
+                                color: #d1d1d6;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    TouchArea {
+                        clicked => {
+                            root.launch-app(item.path);
+                        }
+                        moved => {
+                            root.selected-index = idx;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
