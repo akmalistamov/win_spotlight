@@ -1,0 +1,13 @@
+[package]
+name = "win_spotlight"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+
+[dependencies]
+slint = "1.19.1"
+global-hotkey = "0.11.0"
+walkdir = "2.5"
+
+[build-dependencies]
+slint-build = "1.19.1"
