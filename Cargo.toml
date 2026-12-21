@@ -8,6 +8,8 @@ build = "build.rs"
 slint = "1.19.1"
 global-hotkey = "0.11.0"
 walkdir = "2.5"
+arboard = "3.4"
+windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 slint-build = "1.19.1"
