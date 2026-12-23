@@ -25,6 +25,8 @@ export component AppWindow inherits Window {
     callback open-location(string);
     callback copy-path(string);
     callback hide-window();
+    callback quit-app();
+    callback toggle-window();
 
     public function focus-input() {
         input.focus();
@@ -107,6 +109,12 @@ export component AppWindow inherits Window {
                         }
 
                         key-pressed(event) => {
+                            // "й" — та же клавиша Q в русской раскладке
+                            if (event.modifiers.control && (event.text == "q" || event.text == "й")) {
+                                root.quit-app();
+                                return accept;
+                            }
+
                             if (event.text == Key.Escape) {
                                 if (root.menu-open) {
                                     root.menu-open = false;
@@ -294,7 +302,11 @@ export component AppWindow inherits Window {
             width: 265px;
             height: 118px;
             x: parent.width - self.width - 28px;
-            y: 122px;
+            // под выбранной строкой, а для нижних строк — над ней
+            property <length> row-top: 81px + root.selected-index * 46px;
+            y: self.row-top + 38px + self.height <= parent.height
+                ? self.row-top + 38px
+                : self.row-top + 6px - self.height;
             background: #252528;
             border-radius: 10px;
             border-width: 1px;

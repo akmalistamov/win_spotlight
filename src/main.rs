@@ -6,9 +6,25 @@ use global_hotkey::{
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
 };
 use slint::{ModelRc, PhysicalPosition, SharedString, Timer, TimerMode, VecModel};
-use std::{env, path::PathBuf, process::Command, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    env,
+    os::windows::process::CommandExt,
+    path::PathBuf,
+    process::Command,
+    rc::Rc,
+    time::Duration,
+};
 use walkdir::WalkDir;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::UI::{
+    Shell::ShellExecuteW,
+    WindowsAndMessaging::{
+        GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, SM_CXSCREEN, SM_CYSCREEN,
+        SW_SHOWNORMAL,
+    },
+};
 
 slint::include_modules!();
 
@@ -47,6 +63,74 @@ fn scan_apps() -> Vec<InstalledApp> {
     apps
 }
 
+/// Сначала названия, начинающиеся с запроса, затем совпадения с начала слова, затем остальные.
+fn search_apps(apps: &[InstalledApp], q: &str) -> Vec<AppItem> {
+    let mut found: Vec<(u8, &InstalledApp)> = apps
+        .iter()
+        .filter_map(|app| {
+            let rank = if app.name_lower.starts_with(q) {
+                0
+            } else if app
+                .name_lower
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|word| word.starts_with(q))
+            {
+                1
+            } else if app.name_lower.contains(q) {
+                2
+            } else {
+                return None;
+            };
+            Some((rank, app))
+        })
+        .collect();
+    // сортировка стабильная: внутри группы остаётся алфавитный порядок
+    found.sort_by_key(|(rank, _)| *rank);
+
+    found
+        .into_iter()
+        .take(6)
+        .map(|(_, app)| AppItem {
+            name: SharedString::from(&app.name),
+            path: SharedString::from(&app.path),
+        })
+        .collect()
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn launch(path: &str, as_admin: bool) {
+    let verb = wide(if as_admin { "runas" } else { "open" });
+    let file = wide(path);
+    unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        );
+    }
+}
+
+/// Принадлежит ли активное окно нашему процессу.
+fn is_foreground() -> bool {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+    pid == std::process::id()
+}
+
+/// Именованный мьютекс есть, пока жив первый экземпляр программы.
+fn already_running() -> bool {
+    let name = wide("Local\\win_spotlight_single_instance");
+    // дескриптор не закрываем: Windows освободит его при выходе
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    !handle.is_null() && unsafe { GetLastError() } == ERROR_ALREADY_EXISTS
+}
+
 fn center_window(ui: &AppWindow) {
     let scale = ui.window().scale_factor();
     let win_w = (740.0 * scale) as i32;
@@ -65,13 +149,22 @@ fn hide_with_reset(ui: &AppWindow) {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let apps = Rc::new(scan_apps());
+    if already_running() {
+        return Ok(());
+    }
+
+    let apps = Rc::new(RefCell::new(scan_apps()));
     let ui = AppWindow::new()?;
     center_window(&ui);
 
     let hotkey_manager = GlobalHotKeyManager::new()?;
-    let hotkey = HotKey::new(Some(Modifiers::SHIFT), Code::Space);
-    hotkey_manager.register(hotkey)?;
+    // Alt+Space; если его уже занял другой софт (например PowerToys), берём Shift+Space
+    if hotkey_manager
+        .register(HotKey::new(Some(Modifiers::ALT), Code::Space))
+        .is_err()
+    {
+        hotkey_manager.register(HotKey::new(Some(Modifiers::SHIFT), Code::Space))?;
+    }
 
     let ui_weak = ui.as_weak();
     let apps_clone = apps.clone();
@@ -83,32 +176,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return;
         }
 
-        let filtered: Vec<AppItem> = apps_clone
-            .iter()
-            .filter(|app| app.name_lower.contains(&q))
-            .take(6)
-            .map(|app| AppItem {
-                name: SharedString::from(&app.name),
-                path: SharedString::from(&app.path),
-            })
-            .collect();
+        let filtered = search_apps(&apps_clone.borrow(), &q);
 
         ui.set_results(ModelRc::new(VecModel::from(filtered)));
     });
 
     let ui_weak = ui.as_weak();
     ui.on_launch_app(move |path, as_admin| {
-        if as_admin {
-            let escaped = path.as_str().replace('\'', "''");
-            let ps_cmd = format!("Start-Process -FilePath '{}' -Verb RunAs", escaped);
-            let _ = Command::new("powershell")
-                .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_cmd])
-                .spawn();
-        } else {
-            let _ = Command::new("cmd")
-                .args(["/C", "start", "", path.as_str()])
-                .spawn();
-        }
+        launch(path.as_str(), as_admin);
         if let Some(ui) = ui_weak.upgrade() {
             hide_with_reset(&ui);
         }
@@ -117,7 +192,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ui_weak = ui.as_weak();
     ui.on_open_location(move |path| {
         let _ = Command::new("explorer")
-            .args(["/select,", path.as_str()])
+            .raw_arg(format!("/select,\"{}\"", path))
             .spawn();
         if let Some(ui) = ui_weak.upgrade() {
             hide_with_reset(&ui);
@@ -142,35 +217,71 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let ui_weak = ui.as_weak();
-    let timer = Timer::default();
-    timer.start(TimerMode::Repeated, Duration::from_millis(25), move || {
-        if let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
-            if event.state == HotKeyState::Pressed {
-                if let Some(ui) = ui_weak.upgrade() {
-                    if ui.get_is_opened() {
-                        hide_with_reset(&ui);
-                    } else {
-                        ui.set_query_text(SharedString::default());
-                        ui.set_results(ModelRc::default());
-                        ui.set_menu_open(false);
-                        ui.set_is_opened(false);
-                        center_window(&ui);
-                        let _ = ui.show();
-                        ui.invoke_focus_input();
-
-                        let ui_anim = ui.as_weak();
-                        Timer::single_shot(Duration::from_millis(50), move || {
-                            if let Some(ui) = ui_anim.upgrade() {
-                                ui.set_is_opened(true);
-                                ui.window().request_redraw();
-                            }
-                        });
-                    }
-                }
-            }
+    // таймер работает только пока окно открыто: следит, не ушёл ли фокус
+    let focus_timer = Rc::new(Timer::default());
+    ui.on_toggle_window(move || {
+        let Some(ui) = ui_weak.upgrade() else { return };
+        if ui.window().is_visible() {
+            hide_with_reset(&ui);
+            focus_timer.stop();
+            return;
         }
+
+        ui.set_query_text(SharedString::default());
+        ui.set_results(ModelRc::default());
+        ui.set_menu_open(false);
+        ui.set_is_opened(false);
+        // перечитываем список, чтобы видеть новые программы
+        *apps.borrow_mut() = scan_apps();
+        center_window(&ui);
+        let _ = ui.show();
+        center_window(&ui);
+        ui.invoke_focus_input();
+
+        let ui_anim = ui.as_weak();
+        Timer::single_shot(Duration::from_millis(50), move || {
+            if let Some(ui) = ui_anim.upgrade() {
+                ui.set_is_opened(true);
+                ui.window().request_redraw();
+            }
+        });
+
+        let ui_focus = ui.as_weak();
+        let timer_weak = Rc::downgrade(&focus_timer);
+        // окно уже получало фокус после открытия
+        let mut had_focus = false;
+        focus_timer.start(TimerMode::Repeated, Duration::from_millis(100), move || {
+            let Some(ui) = ui_focus.upgrade() else { return };
+            if ui.window().is_visible() {
+                if is_foreground() {
+                    had_focus = true;
+                    return;
+                }
+                if !had_focus {
+                    return;
+                }
+                // клик мимо окна
+                hide_with_reset(&ui);
+            }
+            if let Some(timer) = timer_weak.upgrade() {
+                timer.stop();
+            }
+        });
     });
 
-    ui.run()?;
+    // горячая клавиша будит программу сама, без постоянного опроса
+    let ui_weak = ui.as_weak();
+    GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
+        if event.state == HotKeyState::Pressed {
+            let _ = ui_weak.upgrade_in_event_loop(|ui| ui.invoke_toggle_window());
+        }
+    }));
+
+    ui.on_quit_app(|| {
+        let _ = slint::quit_event_loop();
+    });
+
+    // программа стартует скрытой и живёт, пока её не закроют через Ctrl+Q
+    slint::run_event_loop_until_quit()?;
     Ok(())
 }
