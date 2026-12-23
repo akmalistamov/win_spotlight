@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 use arboard::Clipboard;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use global_hotkey::{
     hotkey::{Code, HotKey, Modifiers},
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
@@ -24,8 +25,8 @@ use windows_sys::Win32::System::{
 use windows_sys::Win32::UI::{
     Shell::ShellExecuteW,
     WindowsAndMessaging::{
-        GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, SM_CXSCREEN, SM_CYSCREEN,
-        SW_SHOWNORMAL,
+        GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, SetForegroundWindow,
+        SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNORMAL,
     },
 };
 
@@ -142,9 +143,20 @@ fn already_running() -> bool {
     !handle.is_null() && unsafe { GetLastError() } == ERROR_ALREADY_EXISTS
 }
 
+/// Делает окно активным, чтобы можно было сразу печатать.
+fn focus_window(ui: &AppWindow) {
+    let handle = ui.window().window_handle();
+    if let Ok(handle) = handle.window_handle() {
+        if let RawWindowHandle::Win32(win32) = handle.as_raw() {
+            unsafe { SetForegroundWindow(win32.hwnd.get() as _) };
+        }
+    }
+    ui.invoke_focus_input();
+}
+
 fn center_window(ui: &AppWindow) {
     let scale = ui.window().scale_factor();
-    let win_w = (740.0 * scale) as i32;
+    let win_w = (480.0 * scale) as i32;
     let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
 
@@ -247,12 +259,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         center_window(&ui);
         let _ = ui.show();
         center_window(&ui);
-        ui.invoke_focus_input();
+        focus_window(&ui);
 
         let ui_anim = ui.as_weak();
         Timer::single_shot(Duration::from_millis(50), move || {
             if let Some(ui) = ui_anim.upgrade() {
                 ui.set_is_opened(true);
+                // к этому моменту окно точно создано
+                focus_window(&ui);
                 ui.window().request_redraw();
             }
         });
@@ -289,6 +303,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }));
 
     ui.on_quit_app(|| {
+        let _ = slint::quit_event_loop();
+    });
+
+    // значок в трее: по нему видно, что программа запущена
+    let tray = Tray::new()?;
+    let ui_weak = ui.as_weak();
+    tray.on_open_search(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            if !ui.window().is_visible() {
+                ui.invoke_toggle_window();
+            }
+        }
+    });
+    tray.on_exit_app(|| {
         let _ = slint::quit_event_loop();
     });
 
