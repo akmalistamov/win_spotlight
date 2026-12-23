@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     center_window(&ui);
 
     let hotkey_manager = GlobalHotKeyManager::new()?;
-    let hotkey = HotKey::new(Some(Modifiers::ALT), Code::Space);
+    let hotkey = HotKey::new(Some(Modifiers::SHIFT), Code::Space);
     hotkey_manager.register(hotkey)?;
 
     let ui_weak = ui.as_weak();
