@@ -17,7 +17,10 @@ use std::{
 };
 use walkdir::WalkDir;
 use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::{
+    Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE},
+    Threading::CreateMutexW,
+};
 use windows_sys::Win32::UI::{
     Shell::ShellExecuteW,
     WindowsAndMessaging::{
@@ -104,7 +107,12 @@ fn wide(s: &str) -> Vec<u16> {
 fn launch(path: &str, as_admin: bool) {
     let verb = wide(if as_admin { "runas" } else { "open" });
     let file = wide(path);
-    unsafe {
+    // ShellExecuteW может работать долго, поэтому не держим им окно
+    std::thread::spawn(move || unsafe {
+        let com = CoInitializeEx(
+            std::ptr::null(),
+            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+        );
         ShellExecuteW(
             std::ptr::null_mut(),
             verb.as_ptr(),
@@ -113,7 +121,10 @@ fn launch(path: &str, as_admin: bool) {
             std::ptr::null(),
             SW_SHOWNORMAL,
         );
-    }
+        if com >= 0 {
+            CoUninitialize();
+        }
+    });
 }
 
 /// Принадлежит ли активное окно нашему процессу.
