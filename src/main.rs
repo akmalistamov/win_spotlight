@@ -147,7 +147,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
             if event.state == HotKeyState::Pressed {
                 if let Some(ui) = ui_weak.upgrade() {
-                    if ui.window().is_visible() {
+                    if ui.get_is_opened() {
                         hide_with_reset(&ui);
                     } else {
                         ui.set_query_text(SharedString::default());
