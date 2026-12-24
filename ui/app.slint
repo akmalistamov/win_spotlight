@@ -5,6 +5,7 @@ export struct AppItem {
 
 export component Tray inherits SystemTrayIcon {
     callback open-search();
+    callback open-settings();
     callback exit-app();
 
     icon: @image-url("tray.png");
@@ -20,6 +21,10 @@ export component Tray inherits SystemTrayIcon {
             activated => { root.open-search(); }
         }
         MenuItem {
+            title: "Настройки";
+            activated => { root.open-settings(); }
+        }
+        MenuItem {
             title: "Выход";
             activated => { root.exit-app(); }
         }
@@ -30,8 +35,8 @@ export component AppWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     background: transparent;
-    width: 480px;
-    height: 260px;
+    width: 555px;
+    height: 290px;
     forward-focus: input;
 
     in property <[AppItem]> results: [];
@@ -41,8 +46,8 @@ export component AppWindow inherits Window {
     in-out property <bool> is-opened: false;
 
     property <length> card-target-height: results.length > 0
-        ? 44px + min(results.length, 6) * 32px + 10px
-        : 42px;
+        ? 46px + min(results.length, 6) * 35px + 12px
+        : 46px;
 
     callback search-changed(string);
     callback launch-app(string, bool);
@@ -58,9 +63,9 @@ export component AppWindow inherits Window {
 
     // Основная темная карточка
     Rectangle {
-        x: 6px;
-        y: 6px;
-        width: parent.width - 12px;
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
         height: root.is-opened ? root.card-target-height : 0px;
 
         animate height {
@@ -70,34 +75,34 @@ export component AppWindow inherits Window {
 
         clip: true;
         background: #1c1c1ef8;
-        border-radius: 8px;
+        border-radius: 9px;
         border-width: 1px;
         border-color: #343438;
-        drop-shadow-blur: 12px;
+        drop-shadow-blur: 14px;
         drop-shadow-color: #00000099;
-        drop-shadow-offset-y: 4px;
+        drop-shadow-offset-y: 5px;
 
         VerticalLayout {
             padding: 0px;
             spacing: 0px;
 
             HorizontalLayout {
-                height: 42px;
-                padding-left: 14px;
-                padding-right: 12px;
-                spacing: 9px;
+                height: 47px;
+                padding-left: 15px;
+                padding-right: 14px;
+                spacing: 11px;
                 alignment: stretch;
 
                 Rectangle {
-                    width: 14px;
+                    width: 15px;
 
                     Path {
-                        width: 12px;
-                        height: 12px;
+                        width: 14px;
+                        height: 14px;
                         x: 1px;
                         y: (parent.height - self.height) / 2;
                         stroke: #8e8e93;
-                        stroke-width: 1.4px;
+                        stroke-width: 1.5px;
                         fill: transparent;
                         commands: "M 11 11 L 16.5 16.5 M 13 7 A 6 6 0 1 1 1 7 A 6 6 0 1 1 13 7 Z";
                     }
@@ -109,7 +114,7 @@ export component AppWindow inherits Window {
                     if root.query-text == "" : Text {
                         text: "Поиск программ...";
                         font-family: "JetBrainsMono Nerd Font";
-                        font-size: 13px;
+                        font-size: 14px;
                         color: #7c7c80;
                         vertical-alignment: center;
                         x: 0px;
@@ -119,7 +124,7 @@ export component AppWindow inherits Window {
                     input := TextInput {
                         text <=> root.query-text;
                         font-family: "JetBrainsMono Nerd Font";
-                        font-size: 13px;
+                        font-size: 14px;
                         color: #f2f2f7;
                         selection-background-color: #3a3a3c;
                         vertical-alignment: center;
@@ -171,33 +176,33 @@ export component AppWindow inherits Window {
                 }
 
                 if root.results.length > 0 : HorizontalLayout {
-                    spacing: 7px;
-                    padding-top: 13px;
-                    padding-bottom: 13px;
+                    spacing: 8px;
+                    padding-top: 14px;
+                    padding-bottom: 14px;
 
                     Text {
                         text: "От админа";
                         font-family: "JetBrainsMono Nerd Font";
-                        font-size: 10px;
+                        font-size: 11px;
                         color: #8e8e93;
                         vertical-alignment: center;
                     }
 
                     Rectangle {
-                        height: 17px;
-                        border-radius: 4px;
+                        height: 18px;
+                        border-radius: 5px;
                         background: #2c2c2e;
                         border-width: 1px;
                         border-color: #3a3a3c;
 
                         HorizontalLayout {
-                            padding-left: 7px;
-                            padding-right: 7px;
+                            padding-left: 8px;
+                            padding-right: 8px;
 
                             Text {
                                 text: "Alt+Enter";
                                 font-family: "JetBrainsMono Nerd Font";
-                                font-size: 9px;
+                                font-size: 10px;
                                 color: #d1d1d6;
                                 vertical-alignment: center;
                                 horizontal-alignment: center;
@@ -213,12 +218,12 @@ export component AppWindow inherits Window {
             }
 
             if root.results.length > 0 : VerticalLayout {
-                padding: 5px;
+                padding: 6px;
                 spacing: 2px;
 
                 for item[idx] in root.results : Rectangle {
-                    height: 30px;
-                    border-radius: 5px;
+                    height: 33px;
+                    border-radius: 6px;
                     background: idx == root.selected-index ? #2c2c2e : transparent;
 
                     animate background {
@@ -226,25 +231,25 @@ export component AppWindow inherits Window {
                     }
 
                     HorizontalLayout {
-                        padding-left: 9px;
-                        padding-right: 8px;
-                        spacing: 8px;
+                        padding-left: 11px;
+                        padding-right: 9px;
+                        spacing: 9px;
 
                         Rectangle {
-                            width: 16px;
+                            width: 17px;
 
                             Rectangle {
-                                width: 16px;
-                                height: 16px;
+                                width: 17px;
+                                height: 17px;
                                 y: (parent.height - self.height) / 2;
                                 border-radius: 4px;
                                 background: #3a3a3c;
 
                                 Path {
-                                    width: 5px;
-                                    height: 7px;
+                                    width: 6px;
+                                    height: 8px;
                                     x: 6px;
-                                    y: 4px;
+                                    y: 5px;
                                     fill: #ffffff;
                                     commands: "M 0 0 L 8 5 L 0 10 Z";
                                 }
@@ -252,14 +257,14 @@ export component AppWindow inherits Window {
                         }
 
                         HorizontalLayout {
-                            spacing: 4px;
+                            spacing: 5px;
                             horizontal-stretch: 1;
                             alignment: start;
 
                             Text {
                                 text: item.name;
                                 font-family: "JetBrainsMono Nerd Font";
-                                font-size: 12px;
+                                font-size: 13px;
                                 font-weight: 700;
                                 color: #f2f2f7;
                                 vertical-alignment: center;
@@ -268,7 +273,7 @@ export component AppWindow inherits Window {
                             Text {
                                 text: "— Приложение";
                                 font-family: "JetBrainsMono Nerd Font";
-                                font-size: 11px;
+                                font-size: 12px;
                                 color: #8e8e93;
                                 vertical-alignment: center;
                                 overflow: elide;
@@ -276,19 +281,19 @@ export component AppWindow inherits Window {
                         }
 
                         if idx == root.selected-index : Rectangle {
-                            width: 20px;
+                            width: 21px;
 
                             Rectangle {
-                                width: 20px;
-                                height: 20px;
+                                width: 21px;
+                                height: 21px;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 9px;
+                                border-radius: 11px;
                                 background: root.menu-open ? #48484a : #3a3a3c;
 
                                 Text {
                                     text: "•••";
                                     font-family: "JetBrainsMono Nerd Font";
-                                    font-size: 8px;
+                                    font-size: 9px;
                                     color: #ffffff;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
@@ -304,7 +309,7 @@ export component AppWindow inherits Window {
                     }
 
                     TouchArea {
-                        width: parent.width - 32px;
+                        width: parent.width - 33px;
                         x: 0px;
 
                         clicked => {
@@ -323,19 +328,19 @@ export component AppWindow inherits Window {
         }
     }
         if root.menu-open && root.results.length > 0 : Rectangle {
-            width: 180px;
-            height: 84px;
-            x: parent.width - self.width - 18px;
+            width: 199px;
+            height: 90px;
+            x: parent.width - self.width - 21px;
             // под выбранной строкой, а для нижних строк — над ней
-            property <length> row-top: 54px + root.selected-index * 32px;
-            y: self.row-top + 27px + self.height <= parent.height
-                ? self.row-top + 27px
+            property <length> row-top: 61px + root.selected-index * 35px;
+            y: self.row-top + 29px + self.height <= parent.height
+                ? self.row-top + 29px
                 : self.row-top + 4px - self.height;
             background: #252528;
-            border-radius: 7px;
+            border-radius: 8px;
             border-width: 1px;
             border-color: #3f3f44;
-            drop-shadow-blur: 9px;
+            drop-shadow-blur: 11px;
             drop-shadow-color: #000000cc;
             drop-shadow-offset-y: 3px;
 
@@ -344,15 +349,15 @@ export component AppWindow inherits Window {
                 spacing: 2px;
 
                 Rectangle {
-                    height: 24px;
-                    border-radius: 4px;
+                    height: 26px;
+                    border-radius: 5px;
                     background: ta1.has-hover ? #3a3a3e : transparent;
 
                     Text {
-                        x: 8px;
+                        x: 9px;
                         text: "Запустить от админа";
                         font-family: "JetBrainsMono Nerd Font";
-                        font-size: 10px;
+                        font-size: 11px;
                         color: #f2f2f7;
                         vertical-alignment: center;
                     }
@@ -366,15 +371,15 @@ export component AppWindow inherits Window {
                 }
 
                 Rectangle {
-                    height: 24px;
-                    border-radius: 4px;
+                    height: 26px;
+                    border-radius: 5px;
                     background: ta2.has-hover ? #3a3a3e : transparent;
 
                     Text {
-                        x: 8px;
+                        x: 9px;
                         text: "Открыть путь файла";
                         font-family: "JetBrainsMono Nerd Font";
-                        font-size: 10px;
+                        font-size: 11px;
                         color: #f2f2f7;
                         vertical-alignment: center;
                     }
@@ -388,15 +393,15 @@ export component AppWindow inherits Window {
                 }
 
                 Rectangle {
-                    height: 24px;
-                    border-radius: 4px;
+                    height: 26px;
+                    border-radius: 5px;
                     background: ta3.has-hover ? #3a3a3e : transparent;
 
                     Text {
-                        x: 8px;
+                        x: 9px;
                         text: "Скопировать путь";
                         font-family: "JetBrainsMono Nerd Font";
-                        font-size: 10px;
+                        font-size: 11px;
                         color: #f2f2f7;
                         vertical-alignment: center;
                     }
@@ -411,3 +416,97 @@ export component AppWindow inherits Window {
             }
         }
     }
+
+component Choice inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback clicked();
+
+    height: 30px;
+    border-radius: 6px;
+    background: touch.has-hover ? #2c2c2e : transparent;
+
+    Rectangle {
+        x: 8px;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: #6c6c70;
+        background: root.checked ? #0a84ff : transparent;
+    }
+
+    Text {
+        x: 32px;
+        height: 100%;
+        text: root.text;
+        font-size: 13px;
+        color: #f2f2f7;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    in property <[string]> hotkeys;
+    in property <int> hotkey-index;
+    in property <bool> autostart;
+    in property <bool> close-on-blur;
+    in property <string> message;
+
+    callback choose-hotkey(int);
+    callback toggle-autostart();
+    callback toggle-close-on-blur();
+
+    title: "Win Spotlight — настройки";
+    icon: @image-url("tray.png");
+    background: #1c1c1e;
+    width: 340px;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 4px;
+
+        Text {
+            text: "Горячая клавиша";
+            font-size: 14px;
+            font-weight: 700;
+            color: #f2f2f7;
+        }
+
+        for name[index] in root.hotkeys : Choice {
+            text: name;
+            checked: index == root.hotkey-index;
+            clicked => { root.choose-hotkey(index); }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: #3a3a3c;
+        }
+
+        Choice {
+            text: "Запускать вместе с Windows";
+            checked: root.autostart;
+            clicked => { root.toggle-autostart(); }
+        }
+
+        Choice {
+            text: "Закрывать поиск по клику мимо";
+            checked: root.close-on-blur;
+            clicked => { root.toggle-close-on-blur(); }
+        }
+
+        Text {
+            text: root.message;
+            font-size: 12px;
+            color: #ff9f0a;
+            wrap: word-wrap;
+            min-height: 32px;
+        }
+    }
+}

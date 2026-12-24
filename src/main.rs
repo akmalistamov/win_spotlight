@@ -1,14 +1,16 @@
 #![windows_subsystem = "windows"]
 
+mod settings;
+
 use arboard::Clipboard;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use global_hotkey::{
-    hotkey::{Code, HotKey, Modifiers},
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
 };
 use slint::{ModelRc, PhysicalPosition, SharedString, Timer, TimerMode, VecModel};
+use settings::{Settings, HOTKEYS};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     env,
     os::windows::process::CommandExt,
     path::PathBuf,
@@ -156,7 +158,7 @@ fn focus_window(ui: &AppWindow) {
 
 fn center_window(ui: &AppWindow) {
     let scale = ui.window().scale_factor();
-    let win_w = (480.0 * scale) as i32;
+    let win_w = (555.0 * scale) as i32;
     let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
 
@@ -180,13 +182,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ui = AppWindow::new()?;
     center_window(&ui);
 
-    let hotkey_manager = GlobalHotKeyManager::new()?;
-    // Alt+Space; если его уже занял другой софт (например PowerToys), берём Shift+Space
-    if hotkey_manager
-        .register(HotKey::new(Some(Modifiers::ALT), Code::Space))
-        .is_err()
-    {
-        hotkey_manager.register(HotKey::new(Some(Modifiers::SHIFT), Code::Space))?;
+    let settings = Rc::new(Cell::new(Settings::load()));
+    let hotkey_manager = Rc::new(GlobalHotKeyManager::new()?);
+    // сохранённая клавиша, а если она занята — Alt+Space или Shift+Space
+    let active_hotkey = Rc::new(Cell::new(
+        [settings.get().hotkey, 0, 2]
+            .into_iter()
+            .find(|&i| hotkey_manager.register(settings::hotkey(i)).is_ok()),
+    ));
+    // если программу переместили, обновляем путь в автозагрузке
+    if settings::autostart_enabled() {
+        settings::set_autostart(true);
     }
 
     let ui_weak = ui.as_weak();
@@ -242,6 +248,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ui_weak = ui.as_weak();
     // таймер работает только пока окно открыто: следит, не ушёл ли фокус
     let focus_timer = Rc::new(Timer::default());
+    let toggle_settings = settings.clone();
     ui.on_toggle_window(move || {
         let Some(ui) = ui_weak.upgrade() else { return };
         if ui.window().is_visible() {
@@ -275,6 +282,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let timer_weak = Rc::downgrade(&focus_timer);
         // окно уже получало фокус после открытия
         let mut had_focus = false;
+        if !toggle_settings.get().close_on_blur {
+            focus_timer.stop();
+            return;
+        }
         focus_timer.start(TimerMode::Repeated, Duration::from_millis(100), move || {
             let Some(ui) = ui_focus.upgrade() else { return };
             if ui.window().is_visible() {
@@ -319,6 +330,77 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tray.on_exit_app(|| {
         let _ = slint::quit_event_loop();
     });
+
+    let settings_window = SettingsWindow::new()?;
+    let names: Vec<SharedString> = HOTKEYS.iter().map(|h| h.0.into()).collect();
+    settings_window.set_hotkeys(ModelRc::new(VecModel::from(names)));
+    settings_window.set_close_on_blur(settings.get().close_on_blur);
+    settings_window.set_hotkey_index(active_hotkey.get().map_or(-1, |i| i as i32));
+    if active_hotkey.get() != Some(settings.get().hotkey) {
+        settings_window.set_message("Выбранная клавиша занята другой программой.".into());
+    }
+
+    let weak = settings_window.as_weak();
+    let (manager, current, saved) = (hotkey_manager.clone(), active_hotkey.clone(), settings.clone());
+    settings_window.on_choose_hotkey(move |index| {
+        let Some(window) = weak.upgrade() else { return };
+        let index = index as usize;
+        if current.get() != Some(index) {
+            if manager.register(settings::hotkey(index)).is_err() {
+                window.set_message("Эта клавиша занята другой программой.".into());
+                return;
+            }
+            if let Some(old) = current.replace(Some(index)) {
+                let _ = manager.unregister(settings::hotkey(old));
+            }
+        }
+        let mut new = saved.get();
+        new.hotkey = index;
+        saved.set(new);
+        window.set_hotkey_index(index as i32);
+        window.set_message(match new.save() {
+            Ok(()) => SharedString::default(),
+            Err(_) => "Не удалось сохранить настройки.".into(),
+        });
+    });
+
+    let weak = settings_window.as_weak();
+    settings_window.on_toggle_autostart(move || {
+        let Some(window) = weak.upgrade() else { return };
+        let ok = settings::set_autostart(!settings::autostart_enabled());
+        window.set_autostart(settings::autostart_enabled());
+        window.set_message(if ok {
+            SharedString::default()
+        } else {
+            "Не удалось изменить автозагрузку.".into()
+        });
+    });
+
+    let weak = settings_window.as_weak();
+    let saved = settings.clone();
+    settings_window.on_toggle_close_on_blur(move || {
+        let Some(window) = weak.upgrade() else { return };
+        let mut new = saved.get();
+        new.close_on_blur = !new.close_on_blur;
+        saved.set(new);
+        window.set_close_on_blur(new.close_on_blur);
+        window.set_message(match new.save() {
+            Ok(()) => SharedString::default(),
+            Err(_) => "Не удалось сохранить настройки.".into(),
+        });
+    });
+
+    let weak = settings_window.as_weak();
+    tray.on_open_settings(move || {
+        if let Some(window) = weak.upgrade() {
+            window.set_autostart(settings::autostart_enabled());
+            let _ = window.show();
+        }
+    });
+    // ни одну клавишу занять не удалось: сразу показываем настройки
+    if active_hotkey.get().is_none() {
+        settings_window.show()?;
+    }
 
     // программа стартует скрытой и живёт, пока её не закроют через Ctrl+Q
     slint::run_event_loop_until_quit()?;
