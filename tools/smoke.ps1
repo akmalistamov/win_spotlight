@@ -7,6 +7,7 @@ using System; using System.Runtime.InteropServices;
 public static class Native {
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern uint GetGuiResources(IntPtr process, uint flags);
 }
 "@
 [Native]::SetProcessDPIAware() | Out-Null
@@ -32,8 +33,10 @@ function Mem($p, $label) {
   if ($p.HasExited) { throw "$label : программа завершилась, код $($p.ExitCode)" }
   # как в диспетчере задач: частный рабочий набор
   $c = Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($p.Id)"
-  "{0,-28} private WS {1,6:N1} MB | working set {2,6:N1} MB | CPU {3:N2} s" -f $label, ($c.WorkingSetPrivate / 1MB), ($p.WorkingSet64 / 1MB), $p.TotalProcessorTime.TotalSeconds |
-    Tee-Object -FilePath (Join-Path $Out memory.txt) -Append
+  $line = "{0}: private WS {1:N1} MB, working set {2:N1} MB, CPU {3:N2} s, GDI objects {4}" -f $label, ($c.WorkingSetPrivate / 1MB), ($p.WorkingSet64 / 1MB), $p.TotalProcessorTime.TotalSeconds, [Native]::GetGuiResources($p.Handle, 0)
+  $line | Add-Content (Join-Path $Out memory.txt)
+  # заметка в отчёте сборки
+  Write-Host "::notice title=memory::$line"
 }
 
 foreach ($run in @(@('old', $OldExe), @('new', $NewExe))) {
