@@ -7,6 +7,7 @@ mod input;
 mod prefs;
 mod search;
 mod settings;
+mod web;
 
 use gfx::{wide, Canvas};
 use settings::Settings;

@@ -3,6 +3,8 @@
 use crate::apps::{self, App};
 use crate::gfx::{wide, Canvas};
 use crate::input::Input;
+use crate::settings::Settings;
+use crate::web;
 use std::{cell::RefCell, os::windows::process::CommandExt, process::Command, ptr::null_mut, time::Instant};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -48,6 +50,7 @@ struct State {
     started: Option<Instant>,
     canvas: Option<Canvas>,
     surrogate: u16,
+    engine: usize,
 }
 
 thread_local! {
@@ -104,6 +107,7 @@ pub fn show(hwnd: HWND) {
     let scale = scale();
     STATE.with_borrow_mut(|s| {
         s.apps = apps::scan();
+        s.engine = Settings::load().engine;
         s.results.clear();
         s.input.clear();
         s.selected = 0;
@@ -219,12 +223,14 @@ fn draw(c: &Canvas, s: &mut State) {
     }
     c.clip(CARD_X, y, CARD_W, h);
 
-    if !s.results.is_empty() {
+    if s.results.get(s.selected).is_some_and(|a| a.web.is_none()) {
         c.text("От админа", 401.0, y, 80.0, HEADER, 11.0, false, 0xFF8E_8E93);
         c.fill(470.0, cy - 9.0, 65.0, 18.0, 4.0, 0xFF2C_2C2E);
         c.stroke(470.0, cy - 9.0, 65.0, 18.0, 4.0, 0xFF3A_3A3C);
         let w = c.measure("Alt+Enter", 10.0, false);
         c.text("Alt+Enter", 470.0 + (65.0 - w) / 2.0, cy - 9.0, w + 2.0, 18.0, 10.0, false, 0xFFD1_D1D6);
+    }
+    if !s.results.is_empty() {
         c.fill(CARD_X, y + HEADER, CARD_W, 1.0, 0.0, 0xFF2C_2C2E);
     }
 
@@ -236,16 +242,24 @@ fn draw(c: &Canvas, s: &mut State) {
             c.fill(x, top, w, ROW_H, 6.0, 0xFF2C_2C2E);
         }
         c.fill(x + 11.0, top + 8.0, 17.0, 17.0, 4.0, 0xFF3A_3A3C);
-        c.triangle(x + 17.0, top + 12.5, 6.0, 8.0, 0xFFFF_FFFF);
+        if app.web.is_some() {
+            // глобус
+            c.ellipse(x + 14.5, top + 11.5, 10.0, 10.0, 1.0, 0xFFFF_FFFF);
+            c.ellipse(x + 17.5, top + 11.5, 4.0, 10.0, 1.0, 0xFFFF_FFFF);
+            c.line(x + 14.5, top + 16.5, x + 24.5, top + 16.5, 1.0, 0xFFFF_FFFF);
+        } else {
+            c.triangle(x + 17.0, top + 12.5, 6.0, 8.0, 0xFFFF_FFFF);
+        }
 
         let name_x = x + 37.0;
-        let limit = w - 37.0 - 40.0;
+        // у строки интернета справа оставляем место для подписи
+        let limit = w - 37.0 - if app.web.is_some() { 130.0 } else { 40.0 };
         let name_w = c.measure(&app.name, 13.0, true).min(limit);
         c.text(&app.name, name_x, top, name_w + 1.0, ROW_H, 13.0, true, 0xFFF2_F2F7);
-        let rest = limit - name_w - 5.0;
-        c.text("— Приложение", name_x + name_w + 5.0, top, rest, ROW_H, 12.0, false, 0xFF8E_8E93);
+        let rest = if app.web.is_some() { 120.0 } else { limit - name_w - 5.0 };
+        c.text(app.web.unwrap_or("— Приложение"), name_x + name_w + 5.0, top, rest, ROW_H, 12.0, false, 0xFF8E_8E93);
 
-        if selected {
+        if selected && app.web.is_none() {
             let bx = x + w - 30.0;
             let color = if s.menu { 0xFF48_484A } else { 0xFF3A_3A3C };
             c.fill(bx, top + 6.0, 21.0, 21.0, 10.5, color);
@@ -280,7 +294,15 @@ fn animate(hwnd: HWND, s: &mut State) {
 
 fn text_changed(hwnd: HWND, s: &mut State) {
     let old = card_height(s.results.len());
-    s.results = apps::search(&s.apps, &s.input.text());
+    let query = s.input.text();
+    s.results = apps::search(&s.apps, &query);
+    // последняя строка всегда ведёт в интернет
+    if let Some((label, url, is_site)) = web::row(&query, s.engine) {
+        s.results.truncate(5);
+        let mut row = App::new(&label, &url);
+        row.web = Some(if is_site { "— Сайт" } else { "— в интернете" });
+        s.results.push(row);
+    }
     s.selected = 0;
     s.menu = false;
     if card_height(s.results.len()) != old {
@@ -418,7 +440,7 @@ fn click(s: &mut State, x: f32, y: f32) -> Action {
     }
     if let Some(i) = row_at(s, x, y) {
         s.selected = i;
-        if x >= CARD_X + CARD_W - 44.0 {
+        if x >= CARD_X + CARD_W - 44.0 && s.results[i].web.is_none() {
             s.menu = !s.menu;
             return Action::None;
         }
@@ -528,7 +550,9 @@ pub fn message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<L
             }
             let action = STATE.with_borrow_mut(|s| {
                 if msg == WM_SYSKEYDOWN {
-                    s.results.get(s.selected).map_or(Action::None, |a| Action::Launch(a.path.clone(), true))
+                    s.results
+                        .get(s.selected)
+                        .map_or(Action::None, |a| Action::Launch(a.path.clone(), a.web.is_none()))
                 } else {
                     key_down(hwnd, s, key)
                 }

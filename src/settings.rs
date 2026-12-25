@@ -1,5 +1,6 @@
 //! Настройки программы: файл в %APPDATA% и автозагрузка через реестр.
 
+use crate::web::ENGINES;
 use std::{env, fs, io, path::PathBuf};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT, VK_SPACE,
@@ -27,6 +28,7 @@ pub const HOTKEYS: [(&str, HOT_KEY_MODIFIERS, u16); 6] = [
 pub struct Settings {
     pub hotkey: usize,
     pub close_on_blur: bool,
+    pub engine: usize,
 }
 
 fn file_path() -> Option<PathBuf> {
@@ -35,7 +37,7 @@ fn file_path() -> Option<PathBuf> {
 
 impl Settings {
     pub fn load() -> Self {
-        let mut settings = Settings { hotkey: 0, close_on_blur: true };
+        let mut settings = Settings { hotkey: 0, close_on_blur: true, engine: 0 };
         let text = file_path().and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default();
         for line in text.lines() {
             match line.split_once('=') {
@@ -45,6 +47,11 @@ impl Settings {
                     }
                 }
                 Some(("close_on_blur", value)) => settings.close_on_blur = value != "false",
+                Some(("engine", name)) => {
+                    if let Some(i) = ENGINES.iter().position(|e| e.0 == name) {
+                        settings.engine = i;
+                    }
+                }
                 _ => {}
             }
         }
@@ -58,7 +65,10 @@ impl Settings {
         }
         fs::write(
             path,
-            format!("hotkey={}\nclose_on_blur={}\n", HOTKEYS[self.hotkey].0, self.close_on_blur),
+            format!(
+                "hotkey={}\nclose_on_blur={}\nengine={}\n",
+                HOTKEYS[self.hotkey].0, self.close_on_blur, ENGINES[self.engine].0
+            ),
         )
     }
 }

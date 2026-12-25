@@ -8,11 +8,13 @@ pub struct App {
     pub name: String,
     name_lower: String,
     pub path: String,
+    /// Строка поиска в интернете, а не программа: тут path это ссылка.
+    pub web: Option<&'static str>,
 }
 
 impl App {
     pub fn new(name: &str, path: &str) -> Self {
-        App { name: name.into(), name_lower: name.to_lowercase(), path: path.into() }
+        App { name: name.into(), name_lower: name.to_lowercase(), path: path.into(), web: None }
     }
 }
 
