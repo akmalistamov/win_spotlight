@@ -1,7 +1,9 @@
 //! Настройки программы: файл в %APPDATA% и автозагрузка через реестр.
 
-use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use std::{env, fs, io, path::PathBuf};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT, VK_SPACE,
+};
 use windows_sys::Win32::System::Registry::{
     RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
 };
@@ -9,20 +11,17 @@ use windows_sys::Win32::System::Registry::{
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "win_spotlight";
 
-/// Горячие клавиши, из которых можно выбрать.
-pub const HOTKEYS: [(&str, Modifiers, Code); 6] = [
-    ("Alt + Space", Modifiers::ALT, Code::Space),
-    ("Ctrl + Space", Modifiers::CONTROL, Code::Space),
-    ("Shift + Space", Modifiers::SHIFT, Code::Space),
-    ("Ctrl + Alt + Space", Modifiers::CONTROL.union(Modifiers::ALT), Code::Space),
-    ("Ctrl + Shift + Space", Modifiers::CONTROL.union(Modifiers::SHIFT), Code::Space),
-    ("Alt + S", Modifiers::ALT, Code::KeyS),
-];
+const S: u16 = b'S' as u16;
 
-pub fn hotkey(index: usize) -> HotKey {
-    let (_, modifiers, code) = HOTKEYS[index];
-    HotKey::new(Some(modifiers), code)
-}
+/// Горячие клавиши, из которых можно выбрать: название, модификаторы, клавиша.
+pub const HOTKEYS: [(&str, HOT_KEY_MODIFIERS, u16); 6] = [
+    ("Alt + Space", MOD_ALT, VK_SPACE),
+    ("Ctrl + Space", MOD_CONTROL, VK_SPACE),
+    ("Shift + Space", MOD_SHIFT, VK_SPACE),
+    ("Ctrl + Alt + Space", MOD_CONTROL | MOD_ALT, VK_SPACE),
+    ("Ctrl + Shift + Space", MOD_CONTROL | MOD_SHIFT, VK_SPACE),
+    ("Alt + S", MOD_ALT, S),
+];
 
 #[derive(Clone, Copy)]
 pub struct Settings {
